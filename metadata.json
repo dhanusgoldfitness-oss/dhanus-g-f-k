@@ -1,0 +1,6 @@
+{
+  "name": "DGF One Click SEO AI",
+  "description": "AI-powered local SEO and gym growth software for Dhanus Gold Fitness.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
