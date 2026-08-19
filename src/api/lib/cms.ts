@@ -9,15 +9,52 @@ export interface CMSConfig {
 }
 
 export async function getCMSConfig(projectId: string): Promise<CMSConfig | null> {
-  const { data, error } = await supabase
-    .from('api_connections')
-    .select('*')
-    .eq('project_id', projectId)
-    .eq('provider_name', 'cms')
-    .maybeSingle();
+  try {
+    // 1. Resolve agency_id from website_projects
+    const { data: project, error: projErr } = await supabase
+      .from('website_projects')
+      .select('agency_id')
+      .eq('id', projectId)
+      .maybeSingle();
 
-  if (error || !data) return null;
-  return data.config as CMSConfig;
+    if (projErr || !project) {
+      console.warn("Could not find project associated with ID:", projectId);
+      return null;
+    }
+
+    // 2. Fetch connection from api_connections using agency_id
+    const { data, error } = await supabase
+      .from('api_connections')
+      .select('*')
+      .eq('agency_id', project.agency_id)
+      .eq('provider_name', 'wix')
+      .maybeSingle();
+
+    if (error || !data) {
+      // Fallback check to generic provider name if stored as 'cms'
+      const { data: fallbackData } = await supabase
+        .from('api_connections')
+        .select('*')
+        .eq('agency_id', project.agency_id)
+        .eq('provider_name', 'cms')
+        .maybeSingle();
+
+      if (!fallbackData) return null;
+      return fallbackData.credentials as CMSConfig;
+    }
+
+    const credentials = data.credentials as any;
+    return {
+      type: 'wix',
+      apiKey: credentials?.access_token || '',
+      siteId: credentials?.instance_id || '',
+      apiUrl: 'https://www.wixapis.com',
+      pageId: 'home'
+    };
+  } catch (err) {
+    console.error("Error loading CMS Configuration:", err);
+    return null;
+  }
 }
 
 export async function applySEOUpdateToCMS(
@@ -48,35 +85,30 @@ export async function applySEOUpdateToCMS(
     };
   }
 
-  // Connected CMS integrations (Wix, WordPress)
   if (config.type === 'wordpress') {
     if (!config.apiUrl || !config.apiKey) {
       return {
         success: false,
         state: 'failed',
-        message: 'WordPress API credentials incomplete. Check API URL and secret credentials.'
+        message: 'WordPress connection incomplete. API Endpoint and API key are required.'
       };
     }
 
     try {
-      // In production, execute a real API request to Yoast or standard WP REST API endpoint
-      const response = await fetch(`${config.apiUrl.replace(/\/$/, '')}/wp-json/wp/v2/pages/${config.pageId || 1}`, {
+      const response = await fetch(`${config.apiUrl.replace(/\/$/, '')}/wp-json/wp/v2/pages/${config.pageId || '1'}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${config.apiKey}`
         },
         body: JSON.stringify({
-          meta: {
-            [`yoast_wpseo_${field.toLowerCase()}`]: value,
-            [`_yoast_wpseo_${field.toLowerCase()}`]: value
-          }
+          [field.toLowerCase()]: value
         }),
         signal: AbortSignal.timeout(6000)
       });
 
       if (!response.ok) {
-        throw new Error(`WordPress API returned status ${response.status}: ${response.statusText}`);
+        throw new Error(`WordPress API returned status ${response.status}`);
       }
 
       return {

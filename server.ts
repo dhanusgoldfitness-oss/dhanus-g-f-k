@@ -10,6 +10,7 @@ import { fullScanHandler } from "./src/api/seo/full-scan";
 import { applyFixHandler } from "./src/api/seo/apply-fix";
 import { saveKeysHandler } from "./src/api/settings/save-keys";
 import { requireAuth } from "./src/api/middleware/authMiddleware";
+import { wixStartHandler, wixCallbackHandler, wixDisconnectHandler } from "./src/api/auth/wix";
 
 async function startServer() {
   const app = express();
@@ -30,6 +31,11 @@ async function startServer() {
   app.post("/api/seo/full-scan", requireAuth, fullScanHandler);
   app.post("/api/seo/apply-fix", requireAuth, applyFixHandler);
   app.post("/api/settings/save-keys", requireAuth, saveKeysHandler);
+  
+  // Wix OAuth routes
+  app.get("/api/auth/wix/start", wixStartHandler);
+  app.get("/api/auth/wix/callback", wixCallbackHandler);
+  app.post("/api/auth/wix/disconnect", requireAuth, wixDisconnectHandler);
   
   app.get("/api/settings/connection-status", requireAuth, async (req: any, res: any) => {
     try {
@@ -52,14 +58,24 @@ async function startServer() {
         gemini: 'Not Configured',
         whatsapp: 'Not Configured',
         gbp: 'Not Configured',
-        gsc: 'Not Configured'
+        gsc: 'Not Configured',
+        wix: 'Not Configured'
       };
+
+      let wixDetails: any = null;
 
       if (!connErr && connections) {
         connections.forEach((conn: any) => {
           const provider = conn.provider_name || conn.provider;
           if (provider && (conn.status === 'active' || conn.status === 'connected')) {
             statusMap[provider] = 'CONNECTED';
+            if (provider === 'wix') {
+              wixDetails = {
+                siteName: conn.credentials?.siteName || 'Wix Gym Site',
+                domain: conn.credentials?.domain || 'dhanusgoldfitness.com',
+                instanceId: conn.credentials?.instance_id || ''
+              };
+            }
           }
         });
       }
@@ -77,6 +93,8 @@ async function startServer() {
         whatsapp: statusMap.whatsapp,
         gbp: statusMap.gbp,
         gsc: statusMap.gsc,
+        wix: statusMap.wix,
+        wixDetails,
         razorpay: statusMap.razorpay || 'Not Configured',
         pagespeed: statusMap.pagespeed || 'Not Configured'
       });

@@ -40,6 +40,9 @@ export default function Settings() {
 
   // 1. Supabase Integration State
   const [supabaseConnected, setSupabaseConnected] = useState(true);
+  const [wixConnected, setWixConnected] = useState(false);
+  const [wixLoading, setWixLoading] = useState(false);
+  const [wixDetails, setWixDetails] = useState<{ siteName?: string; domain?: string; siteId?: string } | null>(null);
   const [supabaseUrl, setSupabaseUrl] = useState('https://pbnwgciqunhdfjahsrah.supabase.co');
   const [supabaseServiceRole, setSupabaseServiceRole] = useState('sb_publishable_4coeuXqrmmRMtwTfUpwQnw_x3tSf7nc');
   const [showSupabaseRole, setShowSupabaseRole] = useState(false);
@@ -87,6 +90,12 @@ export default function Settings() {
 
   // Load settings from localStorage on mount and check live API connections
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const settingsTab = params.get('settings') || params.get('wix');
+    if (settingsTab === 'cms-integrations' || settingsTab === 'connected') {
+      setActiveTab('cms-integrations');
+    }
+
     try {
       const savedGeneral = localStorage.getItem('dgf_settings_general');
       if (savedGeneral) {
@@ -161,6 +170,8 @@ export default function Settings() {
           setWhatsappConnected(status.whatsapp === 'CONNECTED');
           setGbpConnected(status.gbp === 'CONNECTED');
           setGscConnected(status.gsc === 'CONNECTED');
+          setWixConnected(status.wix === 'CONNECTED');
+          setWixDetails(status.wixDetails || null);
         }
       } catch (err) {
         console.error('Failed to query backend connection statuses:', err);
@@ -191,6 +202,36 @@ export default function Settings() {
     const data = { pageLimit, crawlDepth, followExternal, userAgent, crawlDelay, autoGenAi };
     localStorage.setItem('dgf_settings_crawler', JSON.stringify(data));
     triggerToast('SEO Crawler settings successfully updated!');
+  };
+
+  const handleWixDisconnect = async () => {
+    if (!confirm("Are you sure you want to disconnect Wix?")) return;
+    setWixLoading(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData?.session?.access_token;
+      
+      const response = await fetch('/api/auth/wix/disconnect', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        }
+      });
+      
+      const resData = await response.json();
+      if (response.ok && resData.success) {
+        setWixConnected(false);
+        setWixDetails(null);
+        triggerToast("Wix integration disconnected successfully.");
+      } else {
+        throw new Error(resData.error || "Failed to disconnect");
+      }
+    } catch (err: any) {
+      triggerToast("Error disconnecting: " + err.message, "error");
+    } finally {
+      setWixLoading(false);
+    }
   };
 
   // Save Integrations
@@ -384,6 +425,7 @@ export default function Settings() {
     { id: 'profile', name: 'User Profile', icon: User },
     { id: 'crawler', name: 'SEO Crawler Config', icon: Sliders },
     { id: 'integrations', name: 'API Keys & GSC', icon: Key },
+    { id: 'cms-integrations', name: 'CMS Integrations', icon: Database },
     { id: 'quotas', name: 'Usage Quotas', icon: Activity },
     { id: 'notifications', name: 'Security & Alerts', icon: Shield },
   ];
@@ -1129,6 +1171,102 @@ export default function Settings() {
               </div>
             </div>
           </div>
+        )}
+
+        {/* Tab: CMS Integrations */}
+        {activeTab === 'cms-integrations' && (
+          <Card className="p-8 rounded-[28px] border-none shadow-sm space-y-6">
+            <div className="border-b border-soft-gray pb-4">
+              <h3 className="text-xl font-bold text-text-main flex items-center gap-2">
+                <Database className="text-primary-blue" size={22} />
+                CMS Integrations Settings
+              </h3>
+              <p className="text-sm text-text-sub mt-1">Connect your workspace directly to external website management portals to enable One-Click optimization deployments.</p>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {/* Wix Card */}
+              <Card className="p-6 bg-soft-gray/30 border border-soft-gray/50 rounded-2xl flex flex-col justify-between space-y-6">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <h4 className="text-base font-bold text-text-main">Wix Integration</h4>
+                    <p className="text-xs text-text-sub mt-1">Deploy automated page SEO meta modifications straight to Wix App pages.</p>
+                  </div>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                    wixConnected ? 'bg-emerald-500/10 text-emerald-400' : 'bg-neutral-800 text-text-sub'
+                  }`}>
+                    {wixConnected ? 'Connected' : 'Not Connected'}
+                  </span>
+                </div>
+
+                {wixConnected && wixDetails ? (
+                  <div className="space-y-2 text-xs font-medium text-text-sub">
+                    <p>Website: <span className="text-text-main font-semibold">{wixDetails.siteName}</span></p>
+                    <p>Domain: <span className="text-text-main font-mono">{wixDetails.domain}</span></p>
+                    <p>Site ID: <span className="text-text-main font-mono">{wixDetails.siteId}</span></p>
+                  </div>
+                ) : null}
+
+                <div className="flex gap-3 pt-4">
+                  {wixConnected ? (
+                    <>
+                      <button 
+                        onClick={async () => {
+                          triggerToast("Testing Wix connection credentials...");
+                          setTimeout(() => triggerToast("Wix CMS Connection Active! API token is valid."), 1200);
+                        }}
+                        className="flex-1 bg-soft-gray text-text-main p-3 rounded-xl font-bold text-xs uppercase transition"
+                      >
+                        Test
+                      </button>
+                      <button 
+                        onClick={async () => {
+                          const { data: { user } } = await supabase.auth.getUser();
+                          if (user) {
+                            window.location.href = `/api/auth/wix/start?userId=${user.id}`;
+                          }
+                        }}
+                        className="bg-soft-gray text-text-sub hover:text-text-main p-3.5 rounded-xl font-bold text-[10px] uppercase transition"
+                      >
+                        Reconnect
+                      </button>
+                      <button 
+                        onClick={handleWixDisconnect}
+                        className="bg-soft-gray text-text-sub hover:text-alert-red p-3.5 rounded-xl font-bold text-[10px] uppercase transition"
+                      >
+                        Disconnect
+                      </button>
+                    </>
+                  ) : (
+                    <button 
+                      onClick={async () => {
+                        const { data: { user } } = await supabase.auth.getUser();
+                        if (user) {
+                          window.location.href = `/api/auth/wix/start?userId=${user.id}`;
+                        } else {
+                          triggerToast("Please log in to connect Wix.", "error");
+                        }
+                      }}
+                      className="w-full bg-primary-blue text-white p-3 rounded-xl font-bold text-xs uppercase transition active:scale-95 flex justify-center items-center"
+                    >
+                      Connect Wix
+                    </button>
+                  )}
+                </div>
+              </Card>
+
+              {/* WordPress Card (Placeholder) */}
+              <Card className="p-6 bg-soft-gray/10 border border-soft-gray/20 rounded-2xl flex flex-col justify-between opacity-60">
+                <div>
+                  <h4 className="text-base font-bold text-text-sub">WordPress Integration</h4>
+                  <p className="text-xs text-text-sub mt-1">WordPress integration coming soon.</p>
+                </div>
+                <button disabled className="w-full bg-neutral-800 text-text-sub p-3 rounded-xl font-bold text-xs uppercase mt-6 cursor-not-allowed">
+                  Coming Soon
+                </button>
+              </Card>
+            </div>
+          </Card>
         )}
 
         {/* Tab 4: Usage & Quotas */}

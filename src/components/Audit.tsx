@@ -47,6 +47,8 @@ export default function Audit() {
   const [aiFallbackUsed, setAiFallbackUsed] = useState<boolean>(false);
   const [aiErrorMessage, setAiErrorMessage] = useState<string | null>(null);
 
+  const [wixConnected, setWixConnected] = useState(false);
+
   // Phase 3 One-Click Safe Fix System States
   const [selectedAutoFixes, setSelectedAutoFixes] = useState<string[]>([
     'meta_title', 'meta_description', 'og_title', 'og_description', 'image_alt_text',
@@ -178,6 +180,25 @@ export default function Audit() {
 
   useEffect(() => {
     loadProjects();
+
+    const checkWix = async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData?.session?.access_token;
+        if (!token) return;
+
+        const response = await fetch('/api/settings/connection-status', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const status = await response.json();
+        if (status.success) {
+          setWixConnected(status.wix === 'CONNECTED');
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    };
+    checkWix();
   }, []);
 
   const loadProjects = async () => {
@@ -1152,14 +1173,23 @@ export default function Audit() {
                         <Eye size={14} /> Preview Fixes
                       </button>
 
-                      <button
-                        onClick={handleApplyBatchSafeFixes}
-                        disabled={selectedAutoFixes.length === 0}
-                        className="flex items-center gap-1.5 px-4 py-2.5 bg-[#35C759] hover:bg-opacity-90 text-white rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
-                        title="Batch upload selected changes directly to Wix CMS overrides database"
-                      >
-                        <Zap size={14} /> Apply Safe Fixes
-                      </button>
+                      {wixConnected ? (
+                        <button
+                          onClick={handleApplyBatchSafeFixes}
+                          disabled={selectedAutoFixes.length === 0}
+                          className="flex items-center gap-1.5 px-4 py-2.5 bg-[#35C759] hover:bg-opacity-90 text-white rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50 active:scale-95 shadow-sm"
+                          title="Batch upload selected changes directly to Wix CMS"
+                        >
+                          <Zap size={14} /> Apply to Wix
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => globalToast('Please connect Wix in Settings first to apply optimizations.', 'error')}
+                          className="flex items-center gap-1.5 px-4 py-2.5 bg-neutral-800 text-text-sub rounded-xl text-xs font-bold transition cursor-pointer"
+                        >
+                          Connect Wix to apply optimization
+                        </button>
+                      )}
 
                       <button
                         onClick={handleRollbackSafeFixes}
@@ -1394,12 +1424,21 @@ export default function Audit() {
                                 <div className="flex items-center gap-2 shrink-0">
                                   {state === 'pending' ? (
                                     <>
-                                      <button 
-                                        onClick={() => handleApplyRecommendation(rec)}
-                                        className="bg-[#35C759] text-white hover:bg-opacity-90 transition px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
-                                      >
-                                        <Check size={14} /> Apply Action
-                                      </button>
+                                      {wixConnected ? (
+                                        <button 
+                                          onClick={() => handleApplyRecommendation(rec)}
+                                          className="bg-[#35C759] text-white hover:bg-opacity-90 transition px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          <Check size={14} /> Apply to Wix
+                                        </button>
+                                      ) : (
+                                        <button 
+                                          onClick={() => globalToast('Please connect Wix in Settings first to apply optimizations.', 'error')}
+                                          className="bg-neutral-800 text-text-sub transition px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
+                                        >
+                                          Connect Wix to apply optimization
+                                        </button>
+                                      )}
                                       <button 
                                         onClick={() => handleRejectRecommendation(rec)}
                                         className="bg-transparent border border-soft-gray hover:bg-[#F5F4F2] text-text-sub px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
@@ -2777,16 +2816,25 @@ export default function Audit() {
                 >
                   Close Preview
                 </button>
-                <button 
-                  onClick={() => {
-                    handleApplyBatchSafeFixes();
-                    setShowPreviewFixesModal(false);
-                  }}
-                  disabled={autoFixAllowedFields.filter(f => selectedAutoFixes.includes(f.id)).length === 0}
-                  className="px-6 py-2.5 bg-[#35C759] hover:bg-opacity-95 text-white rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50"
-                >
-                  Apply All Checked Fixes Now
-                </button>
+                {wixConnected ? (
+                  <button 
+                    onClick={() => {
+                      handleApplyBatchSafeFixes();
+                      setShowPreviewFixesModal(false);
+                    }}
+                    disabled={autoFixAllowedFields.filter(f => selectedAutoFixes.includes(f.id)).length === 0}
+                    className="px-6 py-2.5 bg-[#35C759] hover:bg-opacity-95 text-white rounded-xl text-xs font-black transition cursor-pointer disabled:opacity-50"
+                  >
+                    Apply All Checked Fixes Now
+                  </button>
+                ) : (
+                  <button 
+                    onClick={() => globalToast('Please connect Wix in Settings first to apply optimizations.', 'error')}
+                    className="px-6 py-2.5 bg-neutral-800 text-text-sub rounded-xl text-xs font-bold transition cursor-pointer animate-pulse"
+                  >
+                    Connect Wix to apply optimization
+                  </button>
+                )}
               </div>
             </div>
           </div>
